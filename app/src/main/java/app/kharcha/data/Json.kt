@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /** Converts [AppData] to and from JSON. Missing fields fall back to defaults, so old backups still load. */
 object Json {
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun encode(d: AppData): String = JSONObject().apply {
         put("version", VERSION)
@@ -22,8 +22,15 @@ object Json {
             .put("ratePct", l.ratePct).put("tenureMonths", l.tenureMonths).put("startDate", l.startDate).put("paidEmis", l.paidEmis) })
         put("splits", arr(d.splits) { s -> JSONObject().put("id", s.id).put("title", s.title).put("total", s.total).put("paidBy", s.paidBy)
             .put("date", s.date).put("members", arr(s.members) { m -> JSONObject().put("name", m.name).put("share", m.share).put("settled", m.settled) }) })
+        put("lendings", arr(d.lendings) { l -> JSONObject().put("id", l.id).put("direction", l.direction.name).put("person", l.person)
+            .put("contact", l.contact).put("principal", l.principal).put("currency", l.currency).put("dateGiven", l.dateGiven)
+            .put("dueDate", l.dueDate ?: JSONObject.NULL).put("ratePct", l.ratePct).put("rateBasis", l.rateBasis.name)
+            .put("instalments", l.instalments).put("frequency", l.frequency.name).put("firstDue", l.firstDue ?: JSONObject.NULL)
+            .put("repayments", arr(l.repayments) { r -> JSONObject().put("id", r.id).put("date", r.date).put("amount", r.amount).put("note", r.note) })
+            .put("notes", l.notes).put("reminders", l.reminders).put("settledOn", l.settledOn ?: JSONObject.NULL).put("createdAt", l.createdAt) })
         put("settings", JSONObject()
-            .put("rates", JSONObject().apply { d.settings.rates.forEach { (k, v) -> put(k, v) } }))
+            .put("rates", JSONObject().apply { d.settings.rates.forEach { (k, v) -> put(k, v) } })
+            .put("reminderHour", d.settings.reminderHour).put("remindDaysBefore", d.settings.remindDaysBefore))
     }.toString()
 
     fun decode(text: String): AppData {
@@ -53,9 +60,22 @@ object Json {
                 Split(it.getString("id"), it.getString("title"), it.getDouble("total"), it.optString("paidBy", "Me"), it.getLong("date"),
                     list(it.optJSONArray("members")) { m -> SplitMember(m.getString("name"), m.getDouble("share"), m.optBoolean("settled", false)) })
             },
-            settings = Settings(rates = rates),
+            lendings = list(o.optJSONArray("lendings")) {
+                Lending(it.getString("id"), enumOr(it.optString("direction"), Direction.LENT), it.optString("person", "Someone"),
+                    it.optString("contact"), it.getDouble("principal"), it.optString("currency", "INR"), it.getLong("dateGiven"),
+                    longOrNull(it, "dueDate"), it.optDouble("ratePct", 0.0), enumOr(it.optString("rateBasis"), RateBasis.FLAT),
+                    it.optInt("instalments", 1).coerceAtLeast(1), enumOr(it.optString("frequency"), Frequency.MONTHLY), longOrNull(it, "firstDue"),
+                    list(it.optJSONArray("repayments")) { r -> Repayment(r.getString("id"), r.getLong("date"), r.getDouble("amount"), r.optString("note")) },
+                    it.optString("notes"), it.optBoolean("reminders", true), longOrNull(it, "settledOn"), it.optLong("createdAt", 0L))
+            },
+            settings = Settings(rates = rates, reminderHour = s?.optInt("reminderHour", 9) ?: 9,
+                remindDaysBefore = s?.optInt("remindDaysBefore", 1) ?: 1),
         )
     }
+
+    private fun longOrNull(o: JSONObject, k: String): Long? = if (!o.has(k) || o.isNull(k)) null else o.getLong(k)
+    private inline fun <reified E : Enum<E>> enumOr(name: String, default: E): E =
+        enumValues<E>().firstOrNull { it.name == name } ?: default
 
     private fun <T> arr(items: List<T>, f: (T) -> JSONObject): JSONArray = JSONArray().apply { items.forEach { put(f(it)) } }
     private fun <T> list(a: JSONArray?, f: (JSONObject) -> T): List<T> =

@@ -69,6 +69,9 @@ data class Split(
 data class Settings(
     /** INR value of one unit of each currency, e.g. "USD" to 85.0 */
     val rates: Map<String, Double> = DEFAULT_RATES,
+    /** Loan reminders: hour of the day (0-23) and how many days before a due date. */
+    val reminderHour: Int = 9,
+    val remindDaysBefore: Int = 1,
 )
 
 val DEFAULT_RATES = linkedMapOf(
@@ -83,6 +86,7 @@ data class AppData(
     val goals: List<Goal> = emptyList(),
     val loans: List<Loan> = emptyList(),
     val splits: List<Split> = emptyList(),
+    val lendings: List<Lending> = emptyList(),
     val settings: Settings = Settings(),
 )
 

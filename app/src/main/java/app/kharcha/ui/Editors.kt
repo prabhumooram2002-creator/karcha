@@ -181,7 +181,7 @@ fun GoalMoneyDialog(goal: Goal, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun LoanEditor(initial: Loan?, onDismiss: () -> Unit) {
+fun EmiEditor(initial: Loan?, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var lender by remember { mutableStateOf(initial?.lender ?: "") }
     var principal by remember { mutableStateOf(initial?.let { num(it.principal) } ?: "") }

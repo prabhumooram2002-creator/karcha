@@ -42,6 +42,18 @@ fun MoreScreen(data: AppData) {
             toast("Saved ${data.txns.size} entries as CSV")
         } catch (e: Exception) { toast("Couldn't save the file: ${e.message}") }
     }
+    val exportLoans = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) try {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(LoanCsv.loans(data.lendings).toByteArray()) }
+            toast("Saved ${data.lendings.size} loans as CSV")
+        } catch (e: Exception) { toast("Couldn't save the file: ${e.message}") }
+    }
+    val exportPayments = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) try {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(LoanCsv.repayments(data.lendings).toByteArray()) }
+            toast("Saved ${data.lendings.sumOf { it.repayments.size }} loan payments as CSV")
+        } catch (e: Exception) { toast("Couldn't save the file: ${e.message}") }
+    }
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) try {
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(Json.encode(data).toByteArray()) }
@@ -58,14 +70,35 @@ fun MoreScreen(data: AppData) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
         SectionTitle("Your data")
         AppCard {
-            Text("Everything stays on this phone, in the app's private storage. The app has no internet access.",
+            Text("Everything stays on this phone, in the app's private storage. The app has no internet access, and it never sends messages for you.",
                 style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
             val stamp = LocalDate.now().toString()
             OutlinedButton(onClick = { exportCsv.launch("kharcha-$stamp.csv") }, Modifier.fillMaxWidth()) { Text("Export all entries as CSV") }
+            OutlinedButton(onClick = { exportLoans.launch("kharcha-loans-$stamp.csv") }, Modifier.fillMaxWidth()) { Text("Export loans as CSV") }
+            OutlinedButton(onClick = { exportPayments.launch("kharcha-loan-payments-$stamp.csv") }, Modifier.fillMaxWidth()) { Text("Export loan payments as CSV") }
             OutlinedButton(onClick = { backup.launch("kharcha-backup-$stamp.json") }, Modifier.fillMaxWidth()) { Text("Back up everything") }
             OutlinedButton(onClick = { restore.launch(arrayOf("application/json", "text/plain", "*/*")) }, Modifier.fillMaxWidth()) { Text("Restore a backup") }
             TextButton(onClick = { confirmWipe = true }) { Text("Delete all data", color = MaterialTheme.colorScheme.error) }
+        }
+
+        SectionTitle("Loan reminders")
+        AppCard {
+            val st = data.settings
+            Text("Once a day the app checks your loans and sends a notification for anything due soon, due today or overdue.",
+                style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            Picker("Time of day", (6..22).toList(), st.reminderHour, { h -> "%d:00 %s".format(if (h % 12 == 0) 12 else h % 12, if (h < 12) "AM" else "PM") },
+                { Store.setSettings(st.copy(reminderHour = it)); Actions.reschedule() })
+            Spacer(Modifier.height(8.dp))
+            Picker("Remind me before a due date", listOf(0, 1, 2, 3, 5, 7), st.remindDaysBefore,
+                { d -> when (d) { 0 -> "Only on the day"; 1 -> "1 day before"; else -> "$d days before" } },
+                { Store.setSettings(st.copy(remindDaysBefore = it)); Actions.reschedule() })
+            Spacer(Modifier.height(8.dp))
+            if (!Actions.notificationsAllowed()) {
+                Text("Notifications are off for Kharcha, so reminders can't show.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { Actions.askNotifications() }, Modifier.fillMaxWidth()) { Text("Allow notifications") }
+            } else OutlinedButton(onClick = { Actions.testReminder() }, Modifier.fillMaxWidth()) { Text("Send a test reminder") }
         }
 
         SectionTitle("Categories", action = { IconButton(onClick = { addingCat = true }) { Icon(Icons.Filled.Add, "Add category") } })
@@ -98,7 +131,7 @@ fun MoreScreen(data: AppData) {
 
         SectionTitle("About")
         AppCard {
-            Text("Kharcha 1.0.0", fontWeight = FontWeight.SemiBold)
+            Text("Kharcha 1.1.0", fontWeight = FontWeight.SemiBold)
             Text("Free and open source under the MIT licence. No ads, no accounts, no tracking and no limits on entries, budgets, goals, loans, splits or categories.",
                 style = MaterialTheme.typography.bodySmall)
         }
@@ -109,10 +142,10 @@ fun MoreScreen(data: AppData) {
     if (addingRate || editingRate != null) RateEditor(editingRate, data.settings) { addingRate = false; editingRate = null }
     pendingRestore?.let { d ->
         ConfirmDialog("Restore this backup?",
-            "It has ${d.txns.size} entries, ${d.budgets.size} budgets, ${d.goals.size} goals, ${d.loans.size} loans and ${d.splits.size} splits. It replaces everything in the app now.",
-            "Restore", { Store.replaceAll(d); toast("Backup restored") }, { pendingRestore = null })
+            "It has ${d.txns.size} entries, ${d.lendings.size} loans, ${d.budgets.size} budgets, ${d.goals.size} goals, ${d.loans.size} loans and ${d.splits.size} splits. It replaces everything in the app now.",
+            "Restore", { Store.replaceAll(d); Actions.reschedule(); toast("Backup restored") }, { pendingRestore = null })
     }
-    if (confirmWipe) ConfirmDialog("Delete all data?", "This removes every entry, budget, goal, loan, split and custom category. Make a backup first if you may want them back.",
+    if (confirmWipe) ConfirmDialog("Delete all data?", "This removes every entry, loan, payment, budget, goal, split and custom category. Make a backup first if you may want them back.",
         "Delete everything", { Store.replaceAll(AppData()) }, { confirmWipe = false })
 }
 

@@ -45,7 +45,7 @@ private fun BigFigure(label: String, value: String, modifier: Modifier = Modifie
 // ---------------- Home ----------------
 
 @Composable
-fun HomeScreen(data: AppData, month: YearMonth, onMonth: (YearMonth) -> Unit, onEdit: (Txn) -> Unit, onSeeAll: () -> Unit) {
+fun HomeScreen(data: AppData, month: YearMonth, onMonth: (YearMonth) -> Unit, onEdit: (Txn) -> Unit, onSeeAll: () -> Unit, onLoans: () -> Unit = {}) {
     val cats = data.categories.associateBy { it.id }
     val list = Stats.inMonth(data.txns, month)
     val spent = Stats.spent(list); val earned = Stats.earned(list)
@@ -81,9 +81,30 @@ fun HomeScreen(data: AppData, month: YearMonth, onMonth: (YearMonth) -> Unit, on
                 }
             }
         }
+        val today = LocalDate.now()
+        val coming = data.lendings.mapNotNull { l -> LoanMath.nextDue(l, today)?.let { l to it } }
+            .filter { (_, d) -> !d.first.isAfter(today.plusDays(7)) }.sortedBy { it.second.first }
+        if (coming.isNotEmpty()) {
+            SectionTitle("Loans due this week", action = { TextButton(onClick = onLoans) { Text("All loans") } })
+            AppCard {
+                coming.take(5).forEach { (l, d) ->
+                    val late = d.first.isBefore(today)
+                    Row(Modifier.fillMaxWidth().clickable(onClick = onLoans).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(l.person, 32); Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text((if (l.direction == Direction.LENT) "" else "To ") + l.person, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (late) "Overdue since ${d.first.format(ShortDayFmt)}" else d.first.format(ShortDayFmt), style = MaterialTheme.typography.bodySmall,
+                                color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(Money.fmt(l.currency, if (late) LoanMath.overdueAmount(l, today) else d.second), fontWeight = FontWeight.SemiBold,
+                            color = if (l.direction == Direction.LENT) IncomeColor else ExpenseColor)
+                    }
+                }
+            }
+        }
         val dueSoon = data.loans.mapNotNull { l -> Stats.nextEmiDate(l)?.let { l to it } }.sortedBy { it.second }.take(3)
         if (dueSoon.isNotEmpty()) {
-            SectionTitle("Next EMIs")
+            SectionTitle("Next bank EMIs")
             AppCard {
                 dueSoon.forEach { (l, d) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -152,16 +173,14 @@ fun HistoryScreen(data: AppData, onEdit: (Txn) -> Unit) {
 @Composable
 fun PlanScreen(data: AppData, month: YearMonth, initialTab: Int = 0, onMonth: (YearMonth) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    val tabs = listOf("Budgets", "Goals", "Loans", "Splits")
+    val tabs = listOf("Budgets", "Goals")
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
             tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
         when (tab) {
             0 -> BudgetsTab(data, month, onMonth)
-            1 -> GoalsTab(data)
-            2 -> LoansTab(data)
-            else -> SplitsTab(data)
+            else -> GoalsTab(data)
         }
     }
 }
@@ -240,18 +259,18 @@ private fun GoalsTab(data: AppData) {
 }
 
 @Composable
-private fun LoansTab(data: AppData) {
+fun EmiSection(data: AppData) {
     var editing by remember { mutableStateOf<Loan?>(null) }
     var adding by remember { mutableStateOf(false) }
     var logEmi by rememberSaveable { mutableStateOf(true) }
-    Screen {
+    Column {
         val monthly = data.loans.filter { it.paidEmis < it.tenureMonths }.sumOf { Money.emi(it.principal, it.ratePct, it.tenureMonths) }
         val owed = data.loans.sumOf { Money.outstanding(it.principal, it.ratePct, it.tenureMonths, it.paidEmis) }
         if (data.loans.isNotEmpty()) AppCard {
             Row { BigFigure("EMIs a month", Money.inr(monthly, false), Modifier.weight(1f)); BigFigure("Still owed", Money.inr(owed, false), Modifier.weight(1f)) }
         }
-        AddButton("Add a loan or EMI") { adding = true }
-        if (data.loans.isEmpty()) EmptyNote("Track home, car, bike, education or phone EMIs. No limit on how many.")
+        AddButton("Add a bank loan or EMI") { adding = true }
+        if (data.loans.isEmpty()) EmptyNote("Track home, car, bike, education or phone EMIs with their monthly EMI worked out.")
         else Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(logEmi, { logEmi = it }); Text("Log each EMI I mark as paid as an expense", style = MaterialTheme.typography.bodySmall)
         }
@@ -286,12 +305,12 @@ private fun LoansTab(data: AppData) {
             }
         }
     }
-    if (adding) LoanEditor(null) { adding = false }
-    editing?.let { LoanEditor(it) { editing = null } }
+    if (adding) EmiEditor(null) { adding = false }
+    editing?.let { EmiEditor(it) { editing = null } }
 }
 
 @Composable
-private fun SplitsTab(data: AppData) {
+fun SplitsTab(data: AppData) {
     var editing by remember { mutableStateOf<Split?>(null) }
     var adding by remember { mutableStateOf(false) }
     Screen {

@@ -79,5 +79,14 @@ object Store {
     fun saveSplit(s: Split) = update { d -> d.copy(splits = d.splits.filterNot { it.id == s.id } + s) }
     fun deleteSplit(id: String) = update { d -> d.copy(splits = d.splits.filterNot { it.id == id }) }
 
+    fun saveLending(l: Lending) = update { d -> d.copy(lendings = d.lendings.filterNot { it.id == l.id } + l) }
+    fun deleteLending(id: String) = update { d -> d.copy(lendings = d.lendings.filterNot { it.id == id }) }
+    fun addRepayment(loanId: String, r: Repayment) = update { d ->
+        d.copy(lendings = d.lendings.map { if (it.id == loanId) it.copy(repayments = it.repayments + r) else it })
+    }
+    fun deleteRepayment(loanId: String, repaymentId: String) = update { d ->
+        d.copy(lendings = d.lendings.map { if (it.id == loanId) it.copy(repayments = it.repayments.filterNot { r -> r.id == repaymentId }) else it })
+    }
+
     fun setSettings(s: Settings) = update { d -> d.copy(settings = s) }
 }
